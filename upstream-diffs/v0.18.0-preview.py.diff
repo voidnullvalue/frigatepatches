@@ -1,0 +1,117 @@
+--- a/frigate/output/preview.py
++++ b/frigate/output/preview.py
+@@ -120,14 +120,20 @@
+         config: CameraConfig,
+         frame_times: list[float],
+         requestor: InterProcessRequestor,
++        end_time: float | None = None,
++        keep_last_frame: bool = True,
+     ):
+         super().__init__(name=f"{config.name}_preview_converter")
+         self.config = config
+         self.frame_times = frame_times
+         self.requestor = requestor
++        self.end_time = end_time if end_time is not None else frame_times[-1]
++        if self.end_time < frame_times[-1]:
++            self.end_time = frame_times[-1]
++        self.keep_last_frame = keep_last_frame
+         self.path = os.path.join(
+             CLIPS_DIR,
+-            f"previews/{self.config.name}/{self.frame_times[0]}-{self.frame_times[-1]}.mp4",
++            f"previews/{self.config.name}/{self.frame_times[0]}-{self.end_time}.mp4",
+         )
+ 
+         # write a PREVIEW at fps and 1 key frame per clip
+@@ -159,6 +165,12 @@
+                 f"duration {self.frame_times[t_idx + 1] - self.frame_times[t_idx]}"
+             )
+ 
++        if self.end_time > self.frame_times[-1]:
++            playlist.append(f"duration {self.end_time - self.frame_times[-1]}")
++            playlist.append(
++                f"file '{get_cache_image_name(self.config.name, self.frame_times[-1])}'"  # type: ignore[arg-type]
++            )
++
+         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+ 
+         try:
+@@ -181,7 +193,7 @@
+             )
+ 
+         start = self.frame_times[0]
+-        end = self.frame_times[-1]
++        end = self.end_time
+ 
+         if p.returncode == 0:
+             logger.debug("successfully saved preview")
+@@ -201,7 +213,10 @@
+ 
+         # unlink files from cache
+         # don't delete last frame as it will be used as first frame in next segment
+-        for t in self.frame_times[0:-1]:
++        unlink_frames = (
++            self.frame_times[0:-1] if self.keep_last_frame else self.frame_times
++        )
++        for t in unlink_frames:
+             Path(get_cache_image_name(self.config.name, t)).unlink(missing_ok=True)  # type: ignore[arg-type]
+ 
+ 
+@@ -386,7 +401,7 @@
+ 
+         # always write the first frame
+         if self.start_time == 0:
+-            self.start_time = frame_time
++            self.reset_frame_cache(frame_time)
+             self.output_frames.append(frame_time)
+             self.write_frame_to_cache(frame_time, frame)
+             return
+@@ -394,17 +409,7 @@
+         # check if PREVIEW clip should be generated and cached frames reset
+         if frame_time >= self.segment_end:
+             if len(self.output_frames) > 0:
+-                # save last frame to ensure consistent duration
+-                if self.config.record:
+-                    self.output_frames.append(frame_time)
+-                    self.write_frame_to_cache(frame_time, frame)
+-
+-                # write the preview if any frames exist for this hour
+-                FFMpegConverter(
+-                    self.config,
+-                    self.output_frames,
+-                    self.requestor,
+-                ).start()
++                self._finalize_segment(self.segment_end)
+             else:
+                 logger.debug(
+                     f"Not saving preview for {self.camera_name} because there are no saved frames."
+@@ -423,6 +428,30 @@
+             self.write_frame_to_cache(frame_time, frame)
+             return
+ 
++    def _finalize_segment(self, end_time: float) -> None:
++        if not self.output_frames:
++            return
++        FFMpegConverter(
++            self.config,
++            self.output_frames,
++            self.requestor,
++            end_time=max(end_time, self.output_frames[-1]),
++            keep_last_frame=False,
++        ).start()
++
++    def maybe_finalize(self, now: float) -> bool:
++        if (
++            self.start_time == 0
++            or not self.output_frames
++            or now < self.segment_end + 1.0
++        ):
++            return False
++        self._finalize_segment(self.segment_end)
++        self.start_time = 0
++        self.last_output_time = 0
++        self.output_frames = []
++        return True
++
+     def flag_offline(self, frame_time: float) -> None:
+         if not self.offline:
+             self.write_frame_to_cache(

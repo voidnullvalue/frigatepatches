@@ -1,0 +1,11 @@
+--- a/frigate/api/media.py
++++ b/frigate/api/media.py
+@@ -558,7 +558,7 @@
+     camera_name: str,
+     start_ts: float,
+     end_ts: float,
+-    force_discontinuity: bool = False,
++    force_discontinuity: bool = True,
+ ):
+     logger.debug(
+         "VOD: Generating VOD for %s from %s to %s with force_discontinuity=%s",

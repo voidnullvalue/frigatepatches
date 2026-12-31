@@ -1,0 +1,16 @@
+--- a/frigate/output/output.py
++++ b/frigate/output/output.py
+@@ -200,10 +200,12 @@
+                         )
+ 
+             _result = detection_subscriber.check_for_update(timeout=1)
++            now = datetime.datetime.now().timestamp()
++            for preview in preview_recorders.values():
++                preview.maybe_finalize(now)
+             if _result is None:
+                 continue
+             (topic, data) = _result
+-            now = datetime.datetime.now().timestamp()
+ 
+             if now - last_disabled_cam_check > 5:
+                 # check disabled cameras every 5 seconds
