@@ -226,6 +226,7 @@ class PreviewRecorder:
         self.camera_name: str = config.name or ""
         self.start_time: float = 0
         self.last_output_time: float = 0
+        self.finalized_until: float = 0
         self.offline = False
         self.output_frames: list[float] = []
 
@@ -397,6 +398,10 @@ class PreviewRecorder:
         frame_time: float,
         frame: np.ndarray,
     ) -> None:
+        # Queued frames can arrive after the output loop closes their hour.
+        if frame_time < self.finalized_until:
+            return
+
         self.offline = False
 
         # always write the first frame
@@ -431,6 +436,7 @@ class PreviewRecorder:
     def _finalize_segment(self, end_time: float) -> None:
         if not self.output_frames:
             return
+        self.finalized_until = end_time
         FFMpegConverter(
             self.config,
             self.output_frames,

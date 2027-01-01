@@ -1,0 +1,26 @@
+--- a/frigate/comms/dispatcher.py
++++ b/frigate/comms/dispatcher.py
+@@ -6,6 +6,8 @@
+ from collections.abc import Callable, Iterable
+ from typing import Any, cast
+ 
++from peewee import EXCLUDED
++
+ from frigate.camera import PTZMetrics
+ from frigate.camera.activity_manager import AudioActivityManager, CameraActivityManager
+ from frigate.comms.base_communicator import Communicator
+@@ -164,7 +166,13 @@
+             return grid
+ 
+         def handle_insert_preview() -> None:
+-            Previews.insert(payload).execute()
++            # Previews with the same camera and end time share an ID.
++            # Keep the preview that starts earliest and covers the most time.
++            Previews.insert(payload).on_conflict(
++                conflict_target=[Previews.id],
++                preserve=[Previews.path, Previews.start_time, Previews.duration],
++                where=(EXCLUDED.start_time < Previews.start_time),
++            ).execute()
+ 
+         def handle_upsert_review_segment() -> None:
+             ReviewSegment.insert(payload).on_conflict(
